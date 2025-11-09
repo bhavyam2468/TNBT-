@@ -1,0 +1,5 @@
+{
+  "name": "Minimalist Chat",
+  "description": "A minimal, greyscale, and beautifully designed LLM chat application that provides a calm and focused conversation experience. It features streaming AI responses on a dark background.",
+  "requestFramePermissions": []
+}

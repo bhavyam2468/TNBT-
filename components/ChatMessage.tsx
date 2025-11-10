@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -5,6 +6,7 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { Message, UserMessage, ModelMessage, WorkspaceFile } from '../types.ts';
 import { workspace } from '../workspace.ts';
+import { StatusUpdate } from './StatusUpdate.tsx';
 import { 
   CopyIcon, 
   CheckIcon, 
@@ -240,11 +242,10 @@ const createMarkdownComponents = (onDownloadFile?: (filename: string) => void) =
 
 const MarkdownContent: React.FC<{ text: string; onDownloadFile?: (filename: string) => void; }> = ({ text, onDownloadFile }) => {
     const components = React.useMemo(() => createMarkdownComponents(onDownloadFile), [onDownloadFile]);
-    const unescapedText = text.replace(/\\\$\\\$/g, '$$');
     return (
         <div className="prose prose-zinc prose-invert max-w-none leading-relaxed">
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-                {unescapedText}
+                {text}
             </ReactMarkdown>
         </div>
     );
@@ -441,7 +442,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                 case 'chat':
                   return <div key={index}><MarkdownContent text={step.content} onDownloadFile={onDownloadFile} /></div>;
                 case 'status':
-                   return <TextShimmer key={index}>{step.content}</TextShimmer>;
+                   return <StatusUpdate key={index} content={step.content} />;
                 default:
                   return null;
               }
@@ -466,6 +467,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
   const reasoning = modelMessage.reasoning;
   const image = modelMessage.image;
   const wasImageGen = modelMessage.wasImageGen;
+  const steps = modelMessage.steps;
 
   return (
     <div className="group flex flex-col text-lg items-start">
@@ -477,7 +479,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
             <TextShimmer>Searching the web...</TextShimmer>
           ) : isThinking && (!reasoning || reasoning.length === 0) ? (
             <TextShimmer>Thinking...</TextShimmer>
-          ) : isStreaming && !currentContent && !image ? (
+          ) : isStreaming && !currentContent && !image && (!steps || steps.length === 0) ? (
             <TextShimmer>Generating...</TextShimmer>
           ) : null}
         </div>
@@ -511,8 +513,21 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
         
         {image && <ImageViewer image={image} prompt={modelMessage.generatingPrompt} />}
         
-        {currentContent && (
-          <MarkdownContent text={currentContent} onDownloadFile={onDownloadFile} />
+        {(steps && steps.length > 0 && !modelMessage.isTask) ? (
+          <div className="space-y-4 w-full">
+            {steps.filter(s => s.type !== 'reason').map((step, index) => {
+              switch (step.type) {
+                case 'chat':
+                  return step.content ? <MarkdownContent key={index} text={step.content} onDownloadFile={onDownloadFile} /> : null;
+                case 'status':
+                  return <StatusUpdate key={index} content={step.content} />;
+                default:
+                  return null;
+              }
+            })}
+          </div>
+        ) : (
+          currentContent && <MarkdownContent text={currentContent} onDownloadFile={onDownloadFile} />
         )}
 
         {sources && sources.length > 0 && !isStreaming && !isSearching && !isThinking && (
@@ -550,7 +565,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
         )}
       </div>
       <div className="mt-2 h-6">
-        {(currentContent || image) && !isStreaming && !isSearching && !isThinking && (
+        {(currentContent || image || (steps && steps.length > 0)) && !isStreaming && !isSearching && !isThinking && (
           <div className="flex items-center gap-3 text-zinc-500 opacity-0 group-hover:opacity-100 transition-opacity focus-within:opacity-100">
             {totalResponses > 1 && !wasImageGen && (
               <div className="flex items-center gap-1.5">

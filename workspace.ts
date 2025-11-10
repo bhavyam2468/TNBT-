@@ -12,6 +12,12 @@ interface DirectoryNode {
 
 export type FsNode = FileNode | DirectoryNode;
 
+export interface DeepEdit {
+  contentToInsert: string;
+  stringToFind?: string;
+  lineNumberHint?: number;
+}
+
 class WorkspaceManager {
   private root: DirectoryNode = { type: 'directory', children: {} };
   private eventLog: string[] = [];
@@ -67,66 +73,94 @@ class WorkspaceManager {
     return undefined;
   }
   
+  applyBatchedDeepEdits(path: string, edits: DeepEdit[]) {
+    const file = this.getFile(path);
+    if (!file || !file.mimeType.startsWith('text/')) {
+        const errorMsg = `Cannot apply batched deep edits to non-existent or non-text file: ${path}`;
+        console.error(errorMsg);
+        this.addEvent(`Error: ${errorMsg}`);
+        return;
+    }
+
+    const originalContent = file.content;
+    const lines = originalContent.split('\n');
+
+    const resolvedEdits: { startIndex: number; endIndex: number; contentToInsert: string }[] = [];
+
+    for (const edit of edits) {
+        if (!edit.stringToFind) continue; // Appends are handled separately
+
+        let matchIndex = -1;
+        if (edit.lineNumberHint !== undefined && edit.lineNumberHint > 0) {
+            let bestMatch = { index: -1, distance: Infinity };
+            let runningIndex = 0;
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                let searchIndex = -1;
+                while ((searchIndex = line.indexOf(edit.stringToFind, searchIndex + 1)) !== -1) {
+                    const charIndex = runningIndex + searchIndex;
+                    const distance = Math.abs((i + 1) - edit.lineNumberHint);
+                    if (distance < bestMatch.distance) {
+                        bestMatch = { index: charIndex, distance };
+                    }
+                }
+                runningIndex += line.length + 1;
+            }
+            if (bestMatch.index !== -1) {
+                matchIndex = bestMatch.index;
+            }
+        } else {
+            matchIndex = originalContent.indexOf(edit.stringToFind);
+        }
+
+        if (matchIndex !== -1) {
+            resolvedEdits.push({
+                startIndex: matchIndex,
+                endIndex: matchIndex + edit.stringToFind.length,
+                contentToInsert: edit.contentToInsert,
+            });
+        } else {
+            console.warn(`A deepEdit operation in a batch for ${path} failed to find a match for: "${edit.stringToFind}"`);
+            this.addEvent(`Warning: Deep edit failed to find match in ${path}`);
+        }
+    }
+    
+    const appendContent = edits.filter(e => !e.stringToFind).map(e => e.contentToInsert).join('');
+
+    resolvedEdits.sort((a, b) => b.startIndex - a.startIndex);
+    
+    let newContent = originalContent;
+    for (const resolvedEdit of resolvedEdits) {
+        newContent =
+            newContent.substring(0, resolvedEdit.startIndex) +
+            resolvedEdit.contentToInsert +
+            newContent.substring(resolvedEdit.endIndex);
+    }
+    
+    if (appendContent) {
+        newContent += appendContent;
+    }
+
+    this.setFile(path, newContent, file.mimeType);
+  }
+
   deepEditFile(path: string, contentToInsert: string, stringToFind?: string, lineNumberHint?: number) {
     const file = this.getFile(path);
 
-    // If file doesn't exist, it's a simple creation.
-    if (!file) {
-      this.setFile(path, contentToInsert, 'text/plain'); // Assume text/plain for new files via edit
-      return;
+    if (!file || !stringToFind) {
+        const currentContent = file ? file.content : '';
+        const newContent = currentContent + contentToInsert;
+        this.setFile(path, newContent, file ? file.mimeType : 'text/plain');
+        return;
     }
     
-    // Do not attempt to edit non-text files
     if (!file.mimeType.startsWith('text/')) {
        console.error(`Cannot deep edit a non-text file: ${path} of type ${file.mimeType}`);
        this.addEvent(`Error: Cannot deep edit non-text file ${path}`);
        return;
     }
-
-    let currentContent = file.content;
     
-    // Append mode
-    if (!stringToFind) {
-      const newContent = currentContent + contentToInsert;
-      this.setFile(path, newContent, file.mimeType);
-      return;
-    }
-
-    // Find and replace mode
-    if (lineNumberHint !== undefined && lineNumberHint > 0) {
-      const lines = currentContent.split('\n');
-      let bestMatch = { index: -1, distance: Infinity };
-      
-      let runningIndex = 0;
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        let searchIndex = -1;
-        while ((searchIndex = line.indexOf(stringToFind, searchIndex + 1)) !== -1) {
-          const charIndex = runningIndex + searchIndex;
-          const distance = Math.abs((i + 1) - lineNumberHint);
-          if (distance < bestMatch.distance) {
-            bestMatch = { index: charIndex, distance };
-          }
-        }
-        runningIndex += line.length + 1; // +1 for newline character
-      }
-      
-      if (bestMatch.index !== -1) {
-        const prefix = currentContent.substring(0, bestMatch.index);
-        const suffix = currentContent.substring(bestMatch.index + stringToFind.length);
-        const newContent = prefix + contentToInsert + suffix;
-        this.setFile(path, newContent, file.mimeType);
-      } else {
-        console.warn(`Line hint for deepEdit on ${path} didn't find a match. Falling back to first occurrence replacement.`);
-        const newContent = currentContent.replace(stringToFind, contentToInsert);
-        this.setFile(path, newContent, file.mimeType);
-      }
-
-    } else {
-      // No line hint, just replace the first occurrence.
-      const newContent = currentContent.replace(stringToFind, contentToInsert);
-      this.setFile(path, newContent, file.mimeType);
-    }
+    this.applyBatchedDeepEdits(path, [{ contentToInsert, stringToFind, lineNumberHint }]);
   }
 
   mkdir(path: string) {

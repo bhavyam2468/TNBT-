@@ -1,5 +1,4 @@
 
-
 export interface FileAttachment {
   name: string;
   type: string;
@@ -66,3 +65,12 @@ export interface ModelMessage extends BaseMessage {
 }
 
 export type Message = UserMessage | ModelMessage;
+
+export interface ParserResult {
+  steps: TaskStep[];
+  summary?: string;
+  isComplete: boolean;
+  contextAdd: string[];
+  contextRemove: string[];
+  editedFiles: string[];
+}

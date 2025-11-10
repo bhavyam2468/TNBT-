@@ -67,6 +67,68 @@ class WorkspaceManager {
     return undefined;
   }
   
+  deepEditFile(path: string, contentToInsert: string, stringToFind?: string, lineNumberHint?: number) {
+    const file = this.getFile(path);
+
+    // If file doesn't exist, it's a simple creation.
+    if (!file) {
+      this.setFile(path, contentToInsert, 'text/plain'); // Assume text/plain for new files via edit
+      return;
+    }
+    
+    // Do not attempt to edit non-text files
+    if (!file.mimeType.startsWith('text/')) {
+       console.error(`Cannot deep edit a non-text file: ${path} of type ${file.mimeType}`);
+       this.addEvent(`Error: Cannot deep edit non-text file ${path}`);
+       return;
+    }
+
+    let currentContent = file.content;
+    
+    // Append mode
+    if (!stringToFind) {
+      const newContent = currentContent + contentToInsert;
+      this.setFile(path, newContent, file.mimeType);
+      return;
+    }
+
+    // Find and replace mode
+    if (lineNumberHint !== undefined && lineNumberHint > 0) {
+      const lines = currentContent.split('\n');
+      let bestMatch = { index: -1, distance: Infinity };
+      
+      let runningIndex = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        let searchIndex = -1;
+        while ((searchIndex = line.indexOf(stringToFind, searchIndex + 1)) !== -1) {
+          const charIndex = runningIndex + searchIndex;
+          const distance = Math.abs((i + 1) - lineNumberHint);
+          if (distance < bestMatch.distance) {
+            bestMatch = { index: charIndex, distance };
+          }
+        }
+        runningIndex += line.length + 1; // +1 for newline character
+      }
+      
+      if (bestMatch.index !== -1) {
+        const prefix = currentContent.substring(0, bestMatch.index);
+        const suffix = currentContent.substring(bestMatch.index + stringToFind.length);
+        const newContent = prefix + contentToInsert + suffix;
+        this.setFile(path, newContent, file.mimeType);
+      } else {
+        console.warn(`Line hint for deepEdit on ${path} didn't find a match. Falling back to first occurrence replacement.`);
+        const newContent = currentContent.replace(stringToFind, contentToInsert);
+        this.setFile(path, newContent, file.mimeType);
+      }
+
+    } else {
+      // No line hint, just replace the first occurrence.
+      const newContent = currentContent.replace(stringToFind, contentToInsert);
+      this.setFile(path, newContent, file.mimeType);
+    }
+  }
+
   mkdir(path: string) {
     const resolved = this._resolvePath(path, true);
      if (!resolved) {

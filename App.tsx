@@ -22,7 +22,7 @@ const DEV_MODE = true;
 const ai = API_KEY ? new GoogleGenAI({ apiKey: API_KEY }) : null;
 
 const MODEL_CONFIG = {
-  model: 'gemini-2.5-pro',
+  model: 'gemini-2.5-flash',
   config: {
     systemInstruction: SYSTEM_PROMPT,
   },
@@ -219,7 +219,7 @@ export default function App() {
 
     // This regex now supports both quoted content and markdown code blocks for edit.
     // \x60 is the hex code for ` to avoid issues with template literal syntax.
-    const commandRegex = /(\$\$task\("([^"]*)"\)|(\$\$chat\("((?:[^"\\]|\\.)*)"\)\s*\$\$\$)|(\$\$reason\("((?:[^"\\]|\\.)*)"\)\s*\$\$\$)|(\$\$edit\("([^"]*)"\)\s*(?:"((?:[^"\\]|\\.)*)"|\x60\x60\x60(?:[a-zA-Z]*)?\s*\n([\s\S]*?)\n\x60\x60\x60)\s*\$\$\$)|(\$\$mkdir\("([^"]*)"\))|(\$\$task_completed\("([^"]*)"\))|(\$\$add_context\(([^)]*)\))|(\$\$remove_context\(([^)]*)\)))/gs;
+    const commandRegex = /(\$\$task\("([^"]*)"\)|(\$\$chat\("((?:[^"\\]|\\.)*)"\)\s*\$\$\$)|(\$\$reason\("((?:[^"\\]|\\.)*)"\)\s*\$\$\$)|(\$\$edit\("([^"]*)"\)\s*(?:"((?:[^"\\]|\\.)*)"|\x60\x60\x60(?:[a-zA-Z]*)?\s*\n([\s\S]*?)\n\x60\x60\x60)\s*\$\$\$)|(\$\$deepedit\("([^"]*)"(?:,\s*"((?:[^"\\]|\\.)*)")?(?:,\s*(\d+))?\)\s*(?:"((?:[^"\\]|\\.)*)"|\x60\x60\x60(?:[a-zA-Z]*)?\s*\n([\s\S]*?)\n\x60\x60\x60)\s*\$\$\$)|(\$\$mkdir\("([^"]*)"\))|(\$\$task_completed\("([^"]*)"\))|(\$\$add_context\(([^)]*)\))|(\$\$remove_context\(([^)]*)\)))/gs;
 
     let lastIndex = 0;
     let match;
@@ -241,6 +241,7 @@ export default function App() {
             , chatContent,
             , reasonContent,
             , editFilename, quotedEditContent, codeBlockEditContent,
+            , deepeditFilename, deepeditFindString, deepeditLineHint, quotedDeepeditContent, codeBlockDeepeditContent,
             , mkdirPath,
             , taskSummary,
             , addContextArgs,
@@ -260,6 +261,15 @@ export default function App() {
             setContextFiles(prev => new Set(prev).add(editFilename));
             workspace.addEvent(`AI edited file: ${editFilename}`);
             steps.push({ type: 'status', content: `Updated file ${editFilename}` });
+        } else if (deepeditFilename !== undefined) {
+            const finalContent = quotedDeepeditContent !== undefined ? unescapeContent(quotedDeepeditContent) : (codeBlockDeepeditContent || '');
+            const findString = deepeditFindString ? unescapeContent(deepeditFindString) : undefined;
+            const lineHint = deepeditLineHint ? parseInt(deepeditLineHint, 10) : undefined;
+            logger.log(`[Parser] Parsed $$deepedit on "${deepeditFilename}", find: "${findString}", hint: ${lineHint}`);
+            workspace.deepEditFile(deepeditFilename, finalContent, findString, lineHint);
+            setContextFiles(prev => new Set(prev).add(deepeditFilename));
+            workspace.addEvent(`AI deep edited file: ${deepeditFilename}`);
+            steps.push({ type: 'status', content: `Updated file ${deepeditFilename}` });
         } else if (mkdirPath !== undefined) {
             logger.log(`[Parser] Parsed $$mkdir: "${mkdirPath}"`);
             workspace.mkdir(mkdirPath);
@@ -286,11 +296,15 @@ export default function App() {
     const remainingText = text.substring(lastIndex);
     if (remainingText.trim()) {
       const incompleteEditMatch = remainingText.match(/^\s*\$\$edit\("([^"]*)"/);
+      const incompleteDeepEditMatch = remainingText.match(/^\s*\$\$deepedit\("([^"]*)"/);
       const incompleteMkdirMatch = remainingText.match(/^\s*\$\$mkdir\("([^"]*)"/);
       const incompleteChatMatch = remainingText.match(/^\s*\$\$chat\("((?:[^"\\]|\\.)*)/);
 
       if (incompleteEditMatch) {
           const filename = incompleteEditMatch[1];
+          steps.push({ type: 'status', content: `Editing ${filename}...` });
+      } else if (incompleteDeepEditMatch) {
+          const filename = incompleteDeepEditMatch[1];
           steps.push({ type: 'status', content: `Editing ${filename}...` });
       } else if (incompleteMkdirMatch) {
           const dirname = incompleteMkdirMatch[1];

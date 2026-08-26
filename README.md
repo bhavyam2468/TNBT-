@@ -1,20 +1,25 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Minimal Agent Chat 🖤
 
-# Run and deploy your AI Studio app
+**A minimal, greyscale, beautifully calm LLM chat app — with an agentic twist.** Chat normally, or flip into modes that turn the assistant into a hands-on agent.
 
-This contains everything you need to run your app locally.
+## Features
 
-View your app in AI Studio: https://ai.studio/apps/drive/196XKAYR2ik6pQNO_Cr3wy5ZZDgYw6Inf
+- 🎨 **Minimal greyscale design** — dark background, streaming responses, zero visual noise
+- 🧰 **Sandboxed agent tools** — the assistant can work with files in a workspace (create, edit, find/replace content) via structured tool calls parsed client-side
+- 🗂️ **Project Mode** — the chat slides into a sidebar while a full project area takes the stage, with smooth ease-in-out transitions
+- 🖥️ **Developer Console** — toggle a live console to watch the agent think and act
+- 🕘 **Chat history** persisted across sessions
+- 🤔 **Thinking/status animations** so you always know what the agent is doing
 
-## Run Locally
+## Tech stack
 
-**Prerequisites:**  Node.js
+- React + TypeScript + Vite
+- Google GenAI SDK (Gemini), custom tool-call parser + workspace layer
 
+## Running locally
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm install
+# set GEMINI_API_KEY in .env.local
+npm run dev
+```
